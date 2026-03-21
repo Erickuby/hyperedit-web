@@ -1,18 +1,64 @@
 import { useState } from 'react';
 import { Player } from '@remotion/player';
 import { VideoScene } from './VideoScene';
-import { Download, Wand2, Type, Sparkles, Music, Cpu } from 'lucide-react';
+import { Download, Wand2, Type, Sparkles, Music, Cpu, BarChart2, Code2, PieChart } from 'lucide-react';
 import OpenAI from "openai";
 import type { TextOverlayProps, AnimationStyle, StylePreset } from './types';
 import { ANIMATION_LABELS, STYLE_LABELS, DEFAULT_PROPS } from './types';
+import { PollResultsReveal } from './compositions/PollResultsReveal';
+import type { PollResultsProps, PollOption } from './compositions/PollResultsReveal';
+import { BarChartReveal } from './compositions/BarChartReveal';
+import type { BarChartRevealProps, BarChartDataPoint } from './compositions/BarChartReveal';
+import { CodeShowcase } from './compositions/CodeShowcase';
+import type { CodeShowcaseProps } from './compositions/CodeShowcase';
+
+type TemplateMode = 'text' | 'poll' | 'barchart' | 'code';
+
+const DEFAULT_POLL_PROPS: PollResultsProps = {
+  question: 'What is your favorite programming language?',
+  options: [
+    { text: 'TypeScript', percentage: 42, color: '#3178C6' },
+    { text: 'Python', percentage: 31, color: '#3776AB' },
+    { text: 'Rust', percentage: 18, color: '#DEA584' },
+    { text: 'Go', percentage: 9, color: '#00ADD8' },
+  ],
+  totalVotes: 12847,
+  revealStyle: 'sequential',
+  accentColor: '#3B82F6',
+};
+
+const DEFAULT_BARCHART_PROPS: BarChartRevealProps = {
+  title: 'Quarterly Performance',
+  subtitle: 'Revenue growth over time',
+  data: [
+    { label: 'Q1', value: 45 },
+    { label: 'Q2', value: 72 },
+    { label: 'Q3', value: 58 },
+    { label: 'Q4', value: 91 },
+  ],
+  accentColor: '#3B82F6',
+  showValues: true,
+};
+
+const DEFAULT_CODE_PROPS: CodeShowcaseProps = {
+  title: 'Fibonacci Sequence',
+  language: 'python',
+  code: `def fibonacci(n):\n    if n <= 1:\n        return n\n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\nresult = [fibonacci(i) for i in range(10)]\nprint(f"Fibonacci: {result}")`,
+  theme: 'dark',
+  accentColor: '#3B82F6',
+};
 
 function App() {
   const [apiKey, setApiKey] = useState(localStorage.getItem('openrouter_api_key') || '');
   const [isLoading, setIsLoading] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
   const [renderProgress, setRenderProgress] = useState(0);
+  const [templateMode, setTemplateMode] = useState<TemplateMode>('text');
 
   const [props, setProps] = useState<TextOverlayProps>({ ...DEFAULT_PROPS });
+  const [pollProps, setPollProps] = useState<PollResultsProps>({ ...DEFAULT_POLL_PROPS });
+  const [barProps, setBarProps] = useState<BarChartRevealProps>({ ...DEFAULT_BARCHART_PROPS });
+  const [codeProps, setCodeProps] = useState<CodeShowcaseProps>({ ...DEFAULT_CODE_PROPS });
 
   const updateProp = <K extends keyof TextOverlayProps>(key: K, value: TextOverlayProps[K]) => {
     setProps((p) => ({ ...p, [key]: value }));
@@ -116,50 +162,53 @@ No markdown. JSON only.`
     try {
       const { renderMediaOnWeb } = await import('@remotion/web-renderer');
 
-      let finalBgColor = props.bgColor;
-      let finalTransparentBg = props.transparentBg;
-
-      if (exportFormat === 'mp4-greenscreen') {
-        finalBgColor = '#00FF00';
-        finalTransparentBg = false;
-      } else if (exportFormat === 'mp4-bg') {
-        finalTransparentBg = false;
-      } else if (exportFormat === 'webm-transparent') {
-        finalTransparentBg = true;
-      }
-
-      const exportProps: TextOverlayProps = {
-        ...props,
-        transparentBg: finalTransparentBg,
-        bgColor: finalBgColor,
-      };
-
+      let component: React.ComponentType<any>;
+      let inputProps: Record<string, unknown>;
+      let durationInFrames: number;
       let compositionWidth = 1920;
       let compositionHeight = 1080;
-      if (props.aspectRatio === '9:16') {
-        compositionWidth = 1080;
-        compositionHeight = 1920;
-      } else if (props.aspectRatio === '1:1') {
-        compositionWidth = 1080;
-        compositionHeight = 1080;
+
+      if (templateMode === 'poll') {
+        component = PollResultsReveal;
+        inputProps = pollProps as unknown as Record<string, unknown>;
+        durationInFrames = 10 * 30;
+      } else if (templateMode === 'barchart') {
+        component = BarChartReveal;
+        inputProps = barProps as unknown as Record<string, unknown>;
+        durationInFrames = 8 * 30;
+      } else if (templateMode === 'code') {
+        component = CodeShowcase;
+        inputProps = codeProps as unknown as Record<string, unknown>;
+        durationInFrames = 10 * 30;
+      } else {
+        let finalBgColor = props.bgColor;
+        let finalTransparentBg = props.transparentBg;
+        if (exportFormat === 'mp4-greenscreen') { finalBgColor = '#00FF00'; finalTransparentBg = false; }
+        else if (exportFormat === 'mp4-bg') { finalTransparentBg = false; }
+        else if (exportFormat === 'webm-transparent') { finalTransparentBg = true; }
+
+        component = VideoScene;
+        inputProps = { ...props, transparentBg: finalTransparentBg, bgColor: finalBgColor };
+        durationInFrames = props.durationInSeconds * 30;
+        if (props.aspectRatio === '9:16') { compositionWidth = 1080; compositionHeight = 1920; }
+        else if (props.aspectRatio === '1:1') { compositionWidth = 1080; compositionHeight = 1080; }
       }
 
       const { getBlob } = await renderMediaOnWeb({
         composition: {
-          id: "text-overlay",
-          component: VideoScene,
-          durationInFrames: props.durationInSeconds * 30,
+          id: "composition",
+          component,
+          durationInFrames,
           fps: 30,
           width: compositionWidth,
           height: compositionHeight,
-          defaultProps: exportProps,
+          defaultProps: inputProps,
         },
-        inputProps: exportProps,
+        inputProps,
         videoCodec: exportFormat === 'webm-transparent' ? "vp8" : "h264",
         hardwareAcceleration: "prefer-software",
         onProgress: ({ encodedFrames }) => {
-          const total = props.durationInSeconds * 30;
-          setRenderProgress(Math.min(100, Math.floor((encodedFrames / total) * 100)));
+          setRenderProgress(Math.min(100, Math.floor((encodedFrames / durationInFrames) * 100)));
         },
       });
 
@@ -169,7 +218,7 @@ No markdown. JSON only.`
       a.style.display = "none";
       a.href = url;
       const extension = exportFormat === 'webm-transparent' ? 'webm' : 'mp4';
-      a.download = `textmotion-${exportFormat}-${Date.now()}.${extension}`;
+      a.download = `hyperedit-${templateMode}-${Date.now()}.${extension}`;
       document.body.appendChild(a);
       a.click();
       URL.revokeObjectURL(url);
@@ -206,13 +255,168 @@ No markdown. JSON only.`
             <Type className="w-5 h-5 text-pink-400" />
           </div>
           <div>
-            <h1 className="text-lg font-bold bg-gradient-to-r from-pink-400 to-orange-400 bg-clip-text text-transparent">TextMotion</h1>
-            <p className="text-[10px] text-slate-500 uppercase tracking-widest">Animated Text Overlays</p>
+            <h1 className="text-lg font-bold bg-gradient-to-r from-pink-400 to-orange-400 bg-clip-text text-transparent">HyperEdit</h1>
+            <p className="text-[10px] text-slate-500 uppercase tracking-widest">Animated Video Overlays</p>
           </div>
+        </div>
+
+        {/* Template Mode Switcher */}
+        <div className="p-3 border-b border-slate-800 grid grid-cols-4 gap-1.5">
+          {([
+            { mode: 'text' as TemplateMode, icon: <Type className="w-3.5 h-3.5" />, label: 'Text' },
+            { mode: 'poll' as TemplateMode, icon: <PieChart className="w-3.5 h-3.5" />, label: 'Poll' },
+            { mode: 'barchart' as TemplateMode, icon: <BarChart2 className="w-3.5 h-3.5" />, label: 'Chart' },
+            { mode: 'code' as TemplateMode, icon: <Code2 className="w-3.5 h-3.5" />, label: 'Code' },
+          ] as const).map(({ mode, icon, label }) => (
+            <button
+              key={mode}
+              onClick={() => setTemplateMode(mode)}
+              className={`flex items-center justify-center gap-1 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-all ${templateMode === mode
+                ? 'bg-pink-600/30 border-pink-500 text-pink-300'
+                : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-600'
+              }`}
+            >
+              {icon}{label}
+            </button>
+          ))}
         </div>
 
         {/* Controls scroll area */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
+
+          {/* ── POLL RESULTS CONTROLS ── */}
+          {templateMode === 'poll' && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-2 uppercase tracking-wider">Question</label>
+                <input
+                  type="text"
+                  value={pollProps.question ?? ''}
+                  onChange={(e) => setPollProps((p) => ({ ...p, question: e.target.value }))}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-pink-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-2 uppercase tracking-wider">Total Votes</label>
+                <input
+                  type="number"
+                  value={pollProps.totalVotes ?? 0}
+                  onChange={(e) => setPollProps((p) => ({ ...p, totalVotes: Number(e.target.value) }))}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-pink-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-2 uppercase tracking-wider">Reveal Style</label>
+                <div className="flex gap-2">
+                  {(['sequential', 'simultaneous'] as const).map((s) => (
+                    <button key={s} onClick={() => setPollProps((p) => ({ ...p, revealStyle: s }))}
+                      className={`flex-1 py-1.5 rounded-lg text-[10px] font-medium border capitalize ${pollProps.revealStyle === s ? 'bg-pink-600/30 border-pink-500 text-pink-300' : 'bg-slate-800 border-slate-700 text-slate-400'}`}
+                    >{s}</button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-2 uppercase tracking-wider">Accent Color</label>
+                <div className="flex items-center gap-2">
+                  <input type="color" value={pollProps.accentColor ?? '#3B82F6'} onChange={(e) => setPollProps((p) => ({ ...p, accentColor: e.target.value }))} className="w-8 h-8 rounded cursor-pointer border-0 bg-transparent" />
+                  <input type="text" value={pollProps.accentColor ?? '#3B82F6'} onChange={(e) => setPollProps((p) => ({ ...p, accentColor: e.target.value }))} className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-3 uppercase tracking-wider">Options</label>
+                <div className="space-y-2">
+                  {(pollProps.options ?? []).map((opt: PollOption, i: number) => (
+                    <div key={i} className="p-3 bg-slate-950 border border-slate-800 rounded-lg space-y-2">
+                      <div className="flex items-center gap-2">
+                        <input type="color" value={opt.color} onChange={(e) => setPollProps((p) => { const opts = [...(p.options ?? [])]; opts[i] = { ...opts[i], color: e.target.value }; return { ...p, options: opts }; })} className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent flex-shrink-0" />
+                        <input type="text" value={opt.text} placeholder="Option label" onChange={(e) => setPollProps((p) => { const opts = [...(p.options ?? [])]; opts[i] = { ...opts[i], text: e.target.value }; return { ...p, options: opts }; })} className="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs focus:outline-none focus:border-pink-500" />
+                        <span className="text-slate-500 text-xs w-8 text-right">{opt.percentage}%</span>
+                      </div>
+                      <input type="range" min="0" max="100" value={opt.percentage} onChange={(e) => setPollProps((p) => { const opts = [...(p.options ?? [])]; opts[i] = { ...opts[i], percentage: Number(e.target.value) }; return { ...p, options: opts }; })} className="w-full accent-pink-500" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ── BAR CHART CONTROLS ── */}
+          {templateMode === 'barchart' && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-2 uppercase tracking-wider">Title</label>
+                <input type="text" value={barProps.title ?? ''} onChange={(e) => setBarProps((p) => ({ ...p, title: e.target.value }))} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-pink-500" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-2 uppercase tracking-wider">Subtitle</label>
+                <input type="text" value={barProps.subtitle ?? ''} onChange={(e) => setBarProps((p) => ({ ...p, subtitle: e.target.value }))} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-pink-500" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-2 uppercase tracking-wider">Accent Color</label>
+                <div className="flex items-center gap-2">
+                  <input type="color" value={barProps.accentColor ?? '#3B82F6'} onChange={(e) => setBarProps((p) => ({ ...p, accentColor: e.target.value }))} className="w-8 h-8 rounded cursor-pointer border-0 bg-transparent" />
+                  <input type="text" value={barProps.accentColor ?? '#3B82F6'} onChange={(e) => setBarProps((p) => ({ ...p, accentColor: e.target.value }))} className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-3 uppercase tracking-wider">Data Points</label>
+                <div className="space-y-2">
+                  {(barProps.data ?? []).map((pt: BarChartDataPoint, i: number) => (
+                    <div key={i} className="flex items-center gap-2 p-2 bg-slate-950 border border-slate-800 rounded-lg">
+                      <input type="text" value={pt.label} placeholder="Label" onChange={(e) => setBarProps((p) => { const d = [...(p.data ?? [])]; d[i] = { ...d[i], label: e.target.value }; return { ...p, data: d }; })} className="w-16 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs focus:outline-none focus:border-pink-500" />
+                      <input type="number" value={pt.value} placeholder="Value" onChange={(e) => setBarProps((p) => { const d = [...(p.data ?? [])]; d[i] = { ...d[i], value: Number(e.target.value) }; return { ...p, data: d }; })} className="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs focus:outline-none focus:border-pink-500" />
+                      <input type="color" value={pt.color ?? '#3B82F6'} onChange={(e) => setBarProps((p) => { const d = [...(p.data ?? [])]; d[i] = { ...d[i], color: e.target.value }; return { ...p, data: d }; })} className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent flex-shrink-0" />
+                      <button onClick={() => setBarProps((p) => ({ ...p, data: (p.data ?? []).filter((_, j) => j !== i) }))} className="text-slate-600 hover:text-red-400 text-xs px-1">✕</button>
+                    </div>
+                  ))}
+                  <button onClick={() => setBarProps((p) => ({ ...p, data: [...(p.data ?? []), { label: 'New', value: 50 }] }))} className="w-full py-1.5 text-xs text-slate-500 border border-dashed border-slate-700 rounded-lg hover:border-slate-500 hover:text-slate-300">+ Add Data Point</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ── CODE SHOWCASE CONTROLS ── */}
+          {templateMode === 'code' && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-2 uppercase tracking-wider">Title</label>
+                <input type="text" value={codeProps.title ?? ''} onChange={(e) => setCodeProps((p) => ({ ...p, title: e.target.value }))} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-pink-500" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-2 uppercase tracking-wider">Language</label>
+                <input type="text" value={codeProps.language ?? 'python'} onChange={(e) => setCodeProps((p) => ({ ...p, language: e.target.value }))} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-pink-500" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-2 uppercase tracking-wider">Theme</label>
+                <div className="flex gap-2">
+                  {(['dark', 'light'] as const).map((t) => (
+                    <button key={t} onClick={() => setCodeProps((p) => ({ ...p, theme: t }))}
+                      className={`flex-1 py-1.5 rounded-lg text-[10px] font-medium border capitalize ${codeProps.theme === t ? 'bg-pink-600/30 border-pink-500 text-pink-300' : 'bg-slate-800 border-slate-700 text-slate-400'}`}
+                    >{t}</button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-2 uppercase tracking-wider">Accent Color</label>
+                <div className="flex items-center gap-2">
+                  <input type="color" value={codeProps.accentColor ?? '#3B82F6'} onChange={(e) => setCodeProps((p) => ({ ...p, accentColor: e.target.value }))} className="w-8 h-8 rounded cursor-pointer border-0 bg-transparent" />
+                  <input type="text" value={codeProps.accentColor ?? '#3B82F6'} onChange={(e) => setCodeProps((p) => ({ ...p, accentColor: e.target.value }))} className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-2 uppercase tracking-wider">Code</label>
+                <textarea
+                  value={codeProps.code ?? ''}
+                  onChange={(e) => setCodeProps((p) => ({ ...p, code: e.target.value }))}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-xs focus:outline-none focus:ring-2 focus:ring-pink-500/50 focus:border-pink-500 resize-none font-mono text-emerald-300/80"
+                  rows={10}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ── TEXT OVERLAY CONTROLS (existing) ── */}
+          {templateMode === 'text' && <>
 
           {/* Presets Row */}
           <div className="flex gap-2 mb-4">
@@ -502,6 +706,8 @@ No markdown. JSON only.`
 
             </div>
           </div>
+
+          </> /* end templateMode === 'text' */}
         </div>
 
         {/* Export Buttons */}
@@ -543,24 +749,68 @@ No markdown. JSON only.`
 
       {/* Right Preview */}
       <div className="flex-1 flex items-center justify-center relative overflow-hidden" style={{ background: '#1a1a2e' }}>
-        <div className="w-full max-w-5xl aspect-video rounded-xl overflow-hidden shadow-2xl ring-4 ring-black relative z-10" style={{ background: previewBg }}>
-          <Player
-            component={VideoScene}
-            inputProps={props}
-            durationInFrames={props.durationInSeconds * 30}
-            fps={30}
-            compositionWidth={props.aspectRatio === '9:16' ? 1080 : (props.aspectRatio === '1:1' ? 1080 : 1920)}
-            compositionHeight={props.aspectRatio === '9:16' ? 1920 : 1080}
-            style={{
-              width: "100%",
-              height: "100%",
-              aspectRatio: props.aspectRatio === '9:16' ? '9/16' : (props.aspectRatio === '1:1' ? '1/1' : '16/9'),
-              maxHeight: "100%"
-            }}
-            controls
-            loop
-            autoPlay
-          />
+        <div className="w-full max-w-5xl aspect-video rounded-xl overflow-hidden shadow-2xl ring-4 ring-black relative z-10" style={{ background: templateMode === 'text' ? previewBg : '#ffffff' }}>
+          {templateMode === 'text' && (
+            <Player
+              component={VideoScene}
+              inputProps={props}
+              durationInFrames={props.durationInSeconds * 30}
+              fps={30}
+              compositionWidth={props.aspectRatio === '9:16' ? 1080 : (props.aspectRatio === '1:1' ? 1080 : 1920)}
+              compositionHeight={props.aspectRatio === '9:16' ? 1920 : 1080}
+              style={{
+                width: "100%",
+                height: "100%",
+                aspectRatio: props.aspectRatio === '9:16' ? '9/16' : (props.aspectRatio === '1:1' ? '1/1' : '16/9'),
+                maxHeight: "100%"
+              }}
+              controls
+              loop
+              autoPlay
+            />
+          )}
+          {templateMode === 'poll' && (
+            <Player
+              component={PollResultsReveal}
+              inputProps={pollProps}
+              durationInFrames={10 * 30}
+              fps={30}
+              compositionWidth={1920}
+              compositionHeight={1080}
+              style={{ width: "100%", height: "100%" }}
+              controls
+              loop
+              autoPlay
+            />
+          )}
+          {templateMode === 'barchart' && (
+            <Player
+              component={BarChartReveal}
+              inputProps={barProps}
+              durationInFrames={8 * 30}
+              fps={30}
+              compositionWidth={1920}
+              compositionHeight={1080}
+              style={{ width: "100%", height: "100%" }}
+              controls
+              loop
+              autoPlay
+            />
+          )}
+          {templateMode === 'code' && (
+            <Player
+              component={CodeShowcase}
+              inputProps={codeProps}
+              durationInFrames={10 * 30}
+              fps={30}
+              compositionWidth={1920}
+              compositionHeight={1080}
+              style={{ width: "100%", height: "100%" }}
+              controls
+              loop
+              autoPlay
+            />
+          )}
         </div>
       </div>
     </div>
