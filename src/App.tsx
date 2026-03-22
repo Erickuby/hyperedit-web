@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { Player } from '@remotion/player';
 import { VideoScene } from './VideoScene';
-import { Download, Wand2, Type, Sparkles, Music, Cpu } from 'lucide-react';
+import { JobSearchHook } from './compositions/JobSearchHook';
+import { JobSearchSteps } from './compositions/JobSearchSteps';
+import { JobSearchBenefits } from './compositions/JobSearchBenefits';
+import { JobSearchCTA } from './compositions/JobSearchCTA';
+import { Download, Wand2, Type, Sparkles, Music, Cpu, Film } from 'lucide-react';
 import OpenAI from "openai";
 import type { TextOverlayProps, AnimationStyle, StylePreset } from './types';
 import { ANIMATION_LABELS, STYLE_LABELS, DEFAULT_PROPS } from './types';
@@ -13,8 +17,86 @@ function App() {
   const [renderProgress, setRenderProgress] = useState(0);
 
   const [props, setProps] = useState<TextOverlayProps>({ ...DEFAULT_PROPS });
+  const [brollMode, setBrollMode] = useState(false);
+  const [selectedBroll, setSelectedBroll] = useState(0);
 
-  const updateProp = <K extends keyof TextOverlayProps>(key: K, value: TextOverlayProps[K]) => {
+  const BROLL_SCENES = [
+    {
+      id: 'job-search-hook',
+      label: 'AI Hook',
+      scriptSection: '"What if AI could build your entire job search system while you watched?"',
+      component: JobSearchHook,
+      defaultProps: { accentColor: '#6366F1' },
+      durationInFrames: 240,
+    },
+    {
+      id: 'job-search-steps',
+      label: '7 Steps',
+      scriptSection: '"Here are the 7 steps it built into the system" + Steps 1–7',
+      component: JobSearchSteps,
+      defaultProps: { accentColor: '#6366F1' },
+      durationInFrames: 730,
+    },
+    {
+      id: 'job-search-benefits',
+      label: 'Benefits',
+      scriptSection: '"saves time, reduces stress, and helps you apply smarter"',
+      component: JobSearchBenefits,
+      defaultProps: { accentColor: '#6366F1' },
+      durationInFrames: 240,
+    },
+    {
+      id: 'job-search-cta',
+      label: 'CTA',
+      scriptSection: '"Day 7 of my 30-Day AI Job Upgrade Challenge"',
+      component: JobSearchCTA,
+      defaultProps: { dayNumber: 7, totalDays: 30, challengeName: 'AI Job Upgrade Challenge', accentColor: '#6366F1' },
+      durationInFrames: 240,
+    },
+  ] as const;
+
+  const handleBrollDownload = async () => {
+    setIsRendering(true);
+    setRenderProgress(0);
+    const scene = BROLL_SCENES[selectedBroll];
+    try {
+      const { renderMediaOnWeb } = await import('@remotion/web-renderer');
+      const { getBlob } = await renderMediaOnWeb({
+        composition: {
+          id: scene.id,
+          component: scene.component as React.ComponentType<Record<string, unknown>>,
+          durationInFrames: scene.durationInFrames,
+          fps: 30,
+          width: 1080,
+          height: 1920,
+          defaultProps: scene.defaultProps as Record<string, unknown>,
+        },
+        inputProps: scene.defaultProps as Record<string, unknown>,
+        videoCodec: 'h264',
+        hardwareAcceleration: 'prefer-software',
+        onProgress: ({ encodedFrames }: { encodedFrames: number }) => {
+          setRenderProgress(Math.min(100, Math.floor((encodedFrames / scene.durationInFrames) * 100)));
+        },
+      });
+      const blob = await getBlob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.style.display = 'none';
+      a.href = url;
+      a.download = `broll-${scene.id}-${Date.now()}.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e: any) {
+      console.error('B-Roll export failed:', e);
+      alert('Export failed: ' + e.message);
+    } finally {
+      setIsRendering(false);
+      setRenderProgress(0);
+    }
+  };
+
+  const updateProp =<K extends keyof TextOverlayProps>(key: K, value: TextOverlayProps[K]) => {
     setProps((p) => ({ ...p, [key]: value }));
   };
 
@@ -201,18 +283,87 @@ No markdown. JSON only.`
       {/* Left Controls */}
       <div className="w-[380px] border-r border-slate-800 bg-slate-900 flex flex-col shadow-2xl z-10">
         {/* Header */}
-        <div className="p-5 border-b border-slate-800 flex items-center gap-3">
-          <div className="p-2 bg-pink-500/20 rounded-lg">
-            <Type className="w-5 h-5 text-pink-400" />
+        <div className="p-5 border-b border-slate-800">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="p-2 bg-pink-500/20 rounded-lg">
+              <Type className="w-5 h-5 text-pink-400" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold bg-gradient-to-r from-pink-400 to-orange-400 bg-clip-text text-transparent">TextMotion</h1>
+              <p className="text-[10px] text-slate-500 uppercase tracking-widest">Animated Text Overlays</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-lg font-bold bg-gradient-to-r from-pink-400 to-orange-400 bg-clip-text text-transparent">TextMotion</h1>
-            <p className="text-[10px] text-slate-500 uppercase tracking-widest">Animated Text Overlays</p>
+          {/* Mode tabs */}
+          <div className="flex gap-2">
+            <button
+              onClick={() => setBrollMode(false)}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-[11px] font-bold border transition-colors ${!brollMode ? 'bg-pink-500/20 border-pink-500/60 text-pink-300' : 'bg-slate-800 border-slate-700 text-slate-400 hover:bg-slate-700'}`}
+            >
+              <Type className="w-3 h-3" />
+              Text Overlay
+            </button>
+            <button
+              onClick={() => setBrollMode(true)}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-[11px] font-bold border transition-colors ${brollMode ? 'bg-indigo-500/20 border-indigo-500/60 text-indigo-300' : 'bg-slate-800 border-slate-700 text-slate-400 hover:bg-slate-700'}`}
+            >
+              <Film className="w-3 h-3" />
+              B-Roll Graphics
+            </button>
           </div>
         </div>
 
+        {/* B-Roll panel */}
+        {brollMode && (
+          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            <div className="text-[10px] font-bold text-slate-500 uppercase tracking-widest border-b border-slate-800 pb-2 mb-3">
+              Job Search Script — B-Roll Graphics
+            </div>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Select a scene to preview it, then export as MP4 (9:16 vertical).
+            </p>
+            {BROLL_SCENES.map((scene, i) => (
+              <button
+                key={scene.id}
+                onClick={() => setSelectedBroll(i)}
+                className={`w-full text-left p-4 rounded-xl border transition-all ${
+                  selectedBroll === i
+                    ? 'bg-indigo-600/20 border-indigo-500/60 ring-1 ring-indigo-500/40'
+                    : 'bg-slate-800/60 border-slate-700 hover:border-slate-600'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1.5">
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    selectedBroll === i ? 'bg-indigo-500/30 text-indigo-300' : 'bg-slate-700 text-slate-400'
+                  }`}>
+                    {String(i + 1).padStart(2, '0')}
+                  </span>
+                  <span className={`text-xs font-bold ${selectedBroll === i ? 'text-white' : 'text-slate-300'}`}>
+                    {scene.label}
+                  </span>
+                  <span className="ml-auto text-[10px] text-slate-500">
+                    {Math.round(scene.durationInFrames / 30)}s
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 italic leading-snug line-clamp-2">
+                  {scene.scriptSection}
+                </p>
+              </button>
+            ))}
+            <div className="pt-2 text-[10px] text-slate-600 space-y-1">
+              <div className="flex items-center gap-1.5">
+                <div className="w-2 h-2 rounded-full bg-indigo-500" />
+                All scenes are 9:16 vertical (1080×1920)
+              </div>
+              <div className="flex items-center gap-1.5">
+                <div className="w-2 h-2 rounded-full bg-indigo-500" />
+                3D CSS animations at 30fps
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Controls scroll area */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        {!brollMode && <div className="flex-1 overflow-y-auto p-5 space-y-5">
 
           {/* Presets Row */}
           <div className="flex gap-2 mb-4">
@@ -502,7 +653,7 @@ No markdown. JSON only.`
 
             </div>
           </div>
-        </div>
+        </div>}
 
         {/* Export Buttons */}
         <div className="p-5 border-t border-slate-800 space-y-2">
@@ -511,6 +662,14 @@ No markdown. JSON only.`
               <Wand2 className="w-4 h-4 animate-spin" />
               Encoding {renderProgress}%
             </div>
+          ) : brollMode ? (
+            <button
+              onClick={handleBrollDownload}
+              className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white px-4 py-3 rounded-xl text-sm font-semibold shadow-lg shadow-indigo-500/25"
+            >
+              <Download className="w-4 h-4" />
+              Export B-Roll MP4 (9:16)
+            </button>
           ) : (
             <>
               <button
@@ -543,25 +702,53 @@ No markdown. JSON only.`
 
       {/* Right Preview */}
       <div className="flex-1 flex items-center justify-center relative overflow-hidden" style={{ background: '#1a1a2e' }}>
-        <div className="w-full max-w-5xl aspect-video rounded-xl overflow-hidden shadow-2xl ring-4 ring-black relative z-10" style={{ background: previewBg }}>
-          <Player
-            component={VideoScene}
-            inputProps={props}
-            durationInFrames={props.durationInSeconds * 30}
-            fps={30}
-            compositionWidth={props.aspectRatio === '9:16' ? 1080 : (props.aspectRatio === '1:1' ? 1080 : 1920)}
-            compositionHeight={props.aspectRatio === '9:16' ? 1920 : 1080}
-            style={{
-              width: "100%",
-              height: "100%",
-              aspectRatio: props.aspectRatio === '9:16' ? '9/16' : (props.aspectRatio === '1:1' ? '1/1' : '16/9'),
-              maxHeight: "100%"
-            }}
-            controls
-            loop
-            autoPlay
-          />
-        </div>
+        {brollMode ? (
+          /* B-Roll 9:16 preview */
+          <div className="h-full flex items-center justify-center py-6">
+            <div style={{
+              height: 'calc(100vh - 48px)',
+              aspectRatio: '9/16',
+              borderRadius: 16,
+              overflow: 'hidden',
+              boxShadow: '0 0 0 4px #000, 0 30px 80px rgba(0,0,0,0.8)',
+            }}>
+              <Player
+                key={selectedBroll}
+                component={BROLL_SCENES[selectedBroll].component as React.ComponentType<Record<string, unknown>>}
+                inputProps={BROLL_SCENES[selectedBroll].defaultProps as Record<string, unknown>}
+                durationInFrames={BROLL_SCENES[selectedBroll].durationInFrames}
+                fps={30}
+                compositionWidth={1080}
+                compositionHeight={1920}
+                style={{ width: '100%', height: '100%' }}
+                controls
+                loop
+                autoPlay
+              />
+            </div>
+          </div>
+        ) : (
+          /* Text overlay preview */
+          <div className="w-full max-w-5xl aspect-video rounded-xl overflow-hidden shadow-2xl ring-4 ring-black relative z-10" style={{ background: previewBg }}>
+            <Player
+              component={VideoScene}
+              inputProps={props}
+              durationInFrames={props.durationInSeconds * 30}
+              fps={30}
+              compositionWidth={props.aspectRatio === '9:16' ? 1080 : (props.aspectRatio === '1:1' ? 1080 : 1920)}
+              compositionHeight={props.aspectRatio === '9:16' ? 1920 : 1080}
+              style={{
+                width: "100%",
+                height: "100%",
+                aspectRatio: props.aspectRatio === '9:16' ? '9/16' : (props.aspectRatio === '1:1' ? '1/1' : '16/9'),
+                maxHeight: "100%"
+              }}
+              controls
+              loop
+              autoPlay
+            />
+          </div>
+        )}
       </div>
     </div>
   );
